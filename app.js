@@ -1251,109 +1251,172 @@ D.start.onchange = boundaries;
                     return { close: () => setOpen(false) };
                 })();
 
-                // Shared two-pane viewer for help topics and changelog versions. Topic HTML is
-                // static application-authored content, selected by sidebar buttons.
+                // Load the documentation as Markdown and use each H1 as a selectable section.
                 const DocumentationController = (() => {
-                    const helpSections = [
-                        {
-                            id: "getting-started",
-                            title: "Getting Started",
-                            html: `<h1>Getting Started</h1><p class="docs-lead">TimeSheetX is a self-contained daily timesheet, notes, and task application. All working data stays in this browser unless a history file is explicitly saved.</p><h2>Basic workflow</h2><ol><li>Choose the work date in the toolbar.</li><li>Set the day bounds above the timeline if necessary.</li><li>Drag down an empty part of the timeline to create a time entry.</li><li>Type a description and press <kbd>Enter</kbd>.</li><li>Add daily notes or checklist tasks as needed.</li></ol><div class="docs-callout"><strong>Storage:</strong> ordinary edits save automatically to browser storage. Use <strong>File → Save History</strong> to create a portable backup.</div>`,
-                        },
-                        {
-                            id: "time-entries",
-                            title: "Time Entries",
-                            html: `<h1>Time Entries</h1><p class="docs-lead">The timeline records work in 30-minute increments.</p><h2>Create an entry</h2><p>Click and drag vertically through an empty area. A drag of at least 30 minutes creates an entry and immediately opens its title field.</p><h2>Edit an entry</h2><ul><li>Double-click an entry to rename it.</li><li>Drag the top or bottom handle to resize it.</li><li>Use the category dropdown shown on a counted entry to assign a category and its color. ETC entries do not use categories.</li><li>Use the <strong>E</strong> control to mark the entry as ETC, which excludes the entry from counted hours.</li><li>Use the red delete control to remove the entry.</li></ul><h2>Overlapping work</h2><p>Drag from an existing entry and move far enough to begin an overlapping entry. Newer overlapping entries take precedence in the counted-hours total, preventing the same minutes from being counted twice.</p>`,
-                        },
-                        {
-                            id: "dates-hours",
-                            title: "Dates & Hours",
-                            html: `<h1>Dates and Hours</h1><p class="docs-lead">Each date has independent entries, notes, checklist tasks, and bounds.</p><h2>Change dates</h2><p>Use the left and right arrows for adjacent days, or select a date directly in the date field.</p><h2>Day bounds</h2><p>The Day Start and Day End controls determine the visible timeline. Extending the bounds adds visible time and keeps existing entries. Shortening the bounds keeps entries in the remaining area and warns before removing any time that falls outside the new bounds.</p><h2>Totals</h2><p>The large total shows counted time. The smaller ETC total shows time deliberately excluded from the counted total.</p><h2>Current-time line</h2><p>When today's date is visible and the current time falls inside the configured bounds, a blue marker identifies the current time.</p>`,
-                        },
-                        {
-                            id: "notes",
-                            title: "Daily Notes",
-                            html: `<h1>Daily Notes</h1><p class="docs-lead">Daily Notes stores formatted information separately for each date.</p><h2>Formatting</h2><p>Select text and use the toolbar for bold, italic, underline, numbered lists, or bullet lists. Lists sit directly beneath the preceding text without an oversized paragraph gap.</p><h2>Saving and security</h2><p>Notes save automatically after editing. Imported note markup is sanitized to retain supported formatting while discarding unsupported elements and attributes.</p>`,
-                        },
-                        {
-                            id: "files",
-                            title: "Files & History",
-                            html: `<h1>Files and History</h1><p class="docs-lead">The File menu handles portable backups and application preferences.</p><h2>Export History</h2><p>Select Preset or Specific range. To-date presets use the current calendar period and end today. Full-period presets use the previous completed week, month, quarter, or year. Weeks start on Monday. All includes the entire history. Specific range includes both selected dates. Daily tasks and categories are included. Importing an export replaces the entire current history.</p><h2>Import History</h2><p>Replaces the browser's current TimeSheetX history with the selected compatible JSON backup after confirmation. New backups also restore categories. Older backups without categories keep the current category list.</p><div class="docs-callout"><strong>Important:</strong> opening a history file replaces the entire current history. Save a backup first if the existing data may still be needed.</div><h2>Status</h2><p>The bottom of the File menu reports recent save, open, synchronization, and date-view activity.</p>`,
-                        },
-                        {
-                            id: "preferences",
-                            title: "Preferences",
-                            html: `<h1>Preferences</h1><p class="docs-lead">Open Preferences from the File menu.</p><h2>Categories</h2><p>Categories define the name and color used by counted entries. Preferences lets you add, remove, rename, and recolor categories; the task dropdown uses the current category list.</p><h2>Dark mode</h2><p>The Dark mode switch changes the full interface to the darker Aqua treatment. The choice is saved in browser storage and restored the next time TimeSheetX opens.</p><p>The Preferences window is structured into sections so additional application settings can be introduced without crowding the toolbar.</p>`,
-                        },
-                        {
-                            id: "keyboard",
-                            title: "Keyboard & Access",
-                            html: `<h1>Keyboard and Accessibility</h1><p class="docs-lead">Primary dialogs and menus include keyboard navigation and accessible labels.</p><h2>Common keys</h2><ul><li><kbd>Enter</kbd> accepts a time-entry title.</li><li><kbd>Esc</kbd> cancels a new title, closes menus, or closes an open dialog.</li><li><kbd>↑</kbd> and <kbd>↓</kbd> move through File and Help menu commands.</li><li><kbd>Tab</kbd> moves between controls using the browser's normal focus order.</li></ul><h2>Reduced movement</h2><p>If the operating system requests reduced motion, TimeSheetX disables its major interface animations.</p>`,
-                        },
-                        {
-                            id: "troubleshooting",
-                            title: "Troubleshooting",
-                            html: `<h1>Troubleshooting</h1><h2>History appears missing</h2><p>Browser storage is specific to the browser profile and sometimes to the exact file location. Open the same file in the same browser profile, or restore a saved JSON history.</p><h2>An imported file is rejected</h2><p>Only a TimeSheetX history JSON file is accepted. Renaming another file to .json does not make it compatible.</p><h2>Layout is cramped</h2><p>Increase the browser width or zoom out slightly. TimeSheetX also switches to stacked and compact layouts on narrower screens.</p>`,
-                        },
-                    ];
-
-                    const changelogSections = [
-                        { id:"v2-01",title:"Version 2.01",html:`<span class="version-badge">CURRENT</span><h1>Version 2.01</h1><p class="docs-lead">Menu and workflow refinement.</p><ul class="change-list"><li>Moved browser Save History into File and clarified Import/Export History file commands.</li><li>Removed the New Entry button so drag-to-create remains the primary entry workflow.</li><li>Preserved the Aqua visual identity.</li></ul>` },
-                        { id: "v1-11", title: "Version 1.11", html: `<h1>Version 1.11</h1><p class="docs-lead">Integrated Daily Notes window chrome.</p><ul class="change-list"><li>Added a dedicated Daily Notes title bar styled to match the day-boundary selector.</li><li>Converted the text-formatting row into an attached sub-bar beneath the title bar.</li><li>Added a compact Format label and separator between inline and list controls.</li><li>Updated Daily Notes chrome for light mode, dark mode, responsive layouts, and proper rounded clipping.</li><li>Adopted the 1.01, 1.02, and onward version-numbering scheme.</li></ul>` },
-                        { id: "v1-10", title: "Version 1.10", html: `<h1>Version 1.10</h1><p class="docs-lead">Help and release documentation.</p><ul class="change-list"><li>Added a Help menu-bar item.</li><li>Added comprehensive categorized help with a persistent sidebar.</li><li>Added a version-by-version changelog using the same two-pane interface.</li><li>Added keyboard navigation and responsive layouts for both documentation systems.</li></ul>` },
-                        { id: "v1-09", title: "Version 1.09", html: `<h1>Version 1.09</h1><p class="docs-lead">Preferences and cleaner menu feedback.</p><ul class="change-list"><li>Added File → Preferences.</li><li>Moved Dark mode from the toolbar into an extensible Preferences window.</li><li>Changed menu selection feedback to a solid blue highlight.</li><li>Added a second File-menu separator around Preferences.</li></ul>` },
-                        { id: "v1-08", title: "Version 1.08", html: `<h1>Version 1.08</h1><p class="docs-lead">Menu-bar foundation.</p><ul class="change-list"><li>Added the File menu to the toolbar.</li><li>Moved Save History, Open History, and current status into the dropdown.</li><li>Renamed Alarms to Alarms.</li><li>Added menu keyboard navigation and outside-click dismissal.</li></ul>` },
-                        { id: "v1-07", title: "Version 1.07", html: `<h1>Version 1.07</h1><p class="docs-lead">Alarm popover layout refinement.</p><ul class="change-list"><li>Widened the alarm editor to prevent delete-button clipping.</li><li>Moved weekday selectors to the left of the time field.</li><li>Reduced excess whitespace under the add-alarm command.</li><li>Improved narrow-window layout behavior.</li></ul>` },
-                        { id: "v1-06", title: "Version 1.06", html: `<h1>Version 1.06</h1><p class="docs-lead">Recurring alarm schedules.</p><ul class="change-list"><li>Added Monday-through-Sunday recurrence selectors.</li><li>Made alarms with no selected weekdays run only on their creation date.</li><li>Added recurrence migration for existing alarms.</li><li>Corrected content leaking beyond rounded popover corners.</li></ul>` },
-                        { id: "v1-05", title: "Version 1.05", html: `<h1>Version 1.05</h1><p class="docs-lead">Button-driven alarm editing.</p><ul class="change-list"><li>Removed OK and Cancel from the alarm popover.</li><li>Made the Alarms button save and close the editor when clicked again.</li><li>Preserved OK only for acknowledging active alarms.</li></ul>` },
-                        { id: "v1-04", title: "Version 1.04", html: `<h1>Version 1.04</h1><p class="docs-lead">Compact alarm popover.</p><ul class="change-list"><li>Replaced the full-screen alarm editor with an anchored speech-bubble menu.</li><li>Matched the existing Aqua chrome and scale.</li><li>Kept the large blue full-screen treatment for active alarms.</li><li>Added automatic viewport-aware positioning.</li></ul>` },
-                        { id: "v1-03", title: "Version 1.03", html: `<h1>Version 1.03</h1><p class="docs-lead">Initial alarm and alarm system.</p><ul class="change-list"><li>Added configurable scheduled alarms.</li><li>Added the iOS 6-inspired blue alarm dialog.</li><li>Added per-day persistence and automatic time checks.</li><li>Added light, dark, responsive, and reduced-motion treatments.</li></ul>` },
-                        { id: "v1-02", title: "Version 1.02", html: `<h1>Version 1.02</h1><p class="docs-lead">Code and notes-editor maintenance.</p><ul class="change-list"><li>Replaced deprecated document.execCommand formatting.</li><li>Added note HTML sanitization.</li><li>Removed unused CSV parsing code.</li><li>Converted global mouse properties to named event listeners.</li><li>Separated note behavior into a NotesController.</li></ul>` },
-                        { id: "v1-01", title: "Version 1.01", html: `<h1>Version 1.01</h1><p class="docs-lead">First visual correction in this release line.</p><ul class="change-list"><li>Removed the oversized gap between text and following bullet or numbered lists.</li><li>Scoped the fix to the Daily Notes editor.</li><li>Preserved the existing timesheet behavior and visual theme.</li></ul>` },
-                        { id: "original", title: "Original Build", html: `<h1>Original Build</h1><p class="docs-lead">The inherited TimeSheetX baseline.</p><ul class="change-list"><li>Daily timeline with draggable half-hour entries.</li><li>Overlapping-entry handling and counted-hour totals.</li><li>Per-day notes and browser-based history storage.</li><li>JSON history open and save operations.</li><li>Aqua-inspired light and dark visual themes.</li></ul>` },
-                    ];
+                    const escapeHTML = (text) => text.replace(/[&<>"']/g, (character) => ({
+                        "&": "&amp;",
+                        "<": "&lt;",
+                        ">": "&gt;",
+                        '"': "&quot;",
+                        "'": "&#39;",
+                    })[character]);
+                    const renderInline = (text) => escapeHTML(text)
+                        .replace(/`([^`]+)`/g, "<kbd>$1</kbd>")
+                        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+                        .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+                    const renderMarkdown = (markdown, mode) => {
+                        const output = [];
+                        let paragraph = [], listItems = [], listType = null, hasLead = false;
+                        const flushParagraph = () => {
+                            if (!paragraph.length) return;
+                            const lead = hasLead ? "" : ' class="docs-lead"';
+                            output.push(`<p${lead}>${paragraph.map(renderInline).join(" ")}</p>`);
+                            paragraph = [];
+                            hasLead = true;
+                        };
+                        const flushList = () => {
+                            if (!listItems.length) return;
+                            const className = mode === "changelog" ? ' class="change-list"' : "";
+                            output.push(`<${listType}${className}>${listItems.map((item) => `<li>${renderInline(item)}</li>`).join("")}</${listType}>`);
+                            listItems = [];
+                            listType = null;
+                        };
+                        const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
+                        for (let index = 0; index < lines.length; index += 1) {
+                            const line = lines[index].trim();
+                            if (!line) {
+                                flushParagraph();
+                                flushList();
+                                continue;
+                            }
+                            const heading = /^(##|###)\s+(.+)$/.exec(line);
+                            if (heading) {
+                                flushParagraph();
+                                flushList();
+                                const level = heading[1].length;
+                                output.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
+                                continue;
+                            }
+                            if (line.startsWith("> ")) {
+                                flushParagraph();
+                                flushList();
+                                const quote = [];
+                                while (index < lines.length && lines[index].trim().startsWith("> ")) {
+                                    quote.push(renderInline(lines[index].trim().slice(2)));
+                                    index += 1;
+                                }
+                                index -= 1;
+                                output.push(`<div class="docs-callout">${quote.join("<br>")}</div>`);
+                                continue;
+                            }
+                            const item = /^(?:[-*+]\s+|\d+[.)]\s+)(.+)$/.exec(line);
+                            if (item) {
+                                flushParagraph();
+                                const nextType = /^\d/.test(line) ? "ol" : "ul";
+                                if (listType && listType !== nextType) flushList();
+                                listType = nextType;
+                                listItems.push(item[1]);
+                                continue;
+                            }
+                            flushList();
+                            paragraph.push(line);
+                        }
+                        flushParagraph();
+                        flushList();
+                        return output.join("");
+                    };
+                    const parseSections = (markdown, mode) => {
+                        const sections = [];
+                        let current = null;
+                        for (const line of markdown.replace(/\r\n?/g, "\n").split("\n")) {
+                            const heading = /^#\s+(.+?)\s*$/.exec(line);
+                            if (heading) {
+                                current = { title: heading[1], lines: [] };
+                                sections.push(current);
+                            } else if (current) {
+                                current.lines.push(line);
+                            } else if (line.trim()) {
+                                throw new Error("Documentation must begin with an H1 heading.");
+                            }
+                        }
+                        if (!sections.length) throw new Error("Documentation contains no H1 sections.");
+                        return sections.map((section, index) => {
+                            const slug = section.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+                            return { id: `${slug || "section"}-${index}`, title: section.title, html: renderMarkdown(section.lines.join("\n"), mode) };
+                        });
+                    };
+                    const sectionCache = new Map();
+                    const loadSections = async (mode) => {
+                        if (sectionCache.has(mode)) return sectionCache.get(mode);
+                        const response = await fetch(`./resources/docs/${mode}.md`);
+                        if (!response.ok) throw new Error(`Could not load ${mode} documentation (${response.status}).`);
+                        const sections = parseSections(await response.text(), mode);
+                        sectionCache.set(mode, sections);
+                        return sections;
+                    };
 
                     let previousFocus = null;
-                    let activeSections = helpSections;
+                    let activeSections = [];
+                    let requestId = 0;
 
-                    const selectSection = (id) => {
-                        const section = activeSections.find((entry) => entry.id === id) || activeSections[0];
+                    const selectSection = (id, focusContent = true) => {
+                        const section = activeSections.find((entry) => entry.id === id);
+                        if (!section) return;
                         D.docsSidebar.querySelectorAll(".docs-nav-button").forEach((button) => {
                             const selected = button.dataset.section === section.id;
                             button.classList.toggle("is-selected", selected);
-                            button.setAttribute("aria-current", selected ? "page" : "false");
+                            button.setAttribute("aria-selected", String(selected));
+                            button.tabIndex = selected ? 0 : -1;
                         });
                         D.docsContent.innerHTML = section.html;
+                        D.docsContent.setAttribute("aria-labelledby", `docs-tab-${section.id}`);
                         D.docsContent.scrollTop = 0;
-                        D.docsContent.focus({ preventScroll: true });
+                        if (focusContent) D.docsContent.focus({ preventScroll: true });
                     };
 
-                    const renderSidebar = () => {
+                    const renderSidebar = (mode) => {
                         D.docsSidebar.replaceChildren();
+                        D.docsSidebar.setAttribute("aria-label", mode === "changelog" ? "Changelog versions" : "Help topics");
                         activeSections.forEach((section) => {
                             const button = document.createElement("button");
                             button.type = "button";
                             button.className = "docs-nav-button";
+                            button.id = `docs-tab-${section.id}`;
                             button.dataset.section = section.id;
+                            button.setAttribute("role", "tab");
+                            button.setAttribute("aria-selected", "false");
+                            button.setAttribute("aria-controls", "docs-content");
+                            button.tabIndex = -1;
                             button.textContent = section.title;
-                            button.addEventListener("click", () => selectSection(section.id));
+                            button.addEventListener("click", () => selectSection(section.id, false));
                             D.docsSidebar.append(button);
                         });
                     };
 
-                    const open = (mode) => {
-                        activeSections = mode === "changelog" ? changelogSections : helpSections;
+                    const open = async (mode) => {
+                        const currentRequest = ++requestId;
                         D.docsTitle.textContent = mode === "changelog" ? "TimeSheetX Changelog" : "TimeSheetX Help";
                         previousFocus = document.activeElement;
                         HelpMenuController.close();
                         FileMenuController.close();
-                        renderSidebar();
-                        selectSection(activeSections[0].id);
+                        D.docsSidebar.replaceChildren();
+                        D.docsContent.textContent = "Loading documentation...";
                         D.docsModal.classList.add("is-open");
                         D.docsModal.setAttribute("aria-hidden", "false");
+                        try {
+                            activeSections = await loadSections(mode);
+                            if (currentRequest !== requestId) return;
+                            renderSidebar(mode);
+                            selectSection(activeSections[0].id);
+                        } catch (error) {
+                            if (currentRequest !== requestId) return;
+                            console.error("Documentation could not be loaded.", error);
+                            D.docsContent.textContent = "Documentation could not be loaded. Please try again.";
+                        }
                     };
 
                     const close = () => {
+                        requestId += 1;
                         D.docsModal.classList.remove("is-open");
                         D.docsModal.setAttribute("aria-hidden", "true");
                         if (previousFocus instanceof HTMLElement) previousFocus.focus();
@@ -1362,6 +1425,20 @@ D.start.onchange = boundaries;
                     D.helpButton.addEventListener("click", () => open("help"));
                     D.changelogButton.addEventListener("click", () => open("changelog"));
                     D.docsClose.addEventListener("click", close);
+                    D.docsSidebar.addEventListener("keydown", (event) => {
+                        const tabs = [...D.docsSidebar.querySelectorAll('[role="tab"]')];
+                        if (!tabs.length) return;
+                        const index = tabs.indexOf(document.activeElement);
+                        let nextIndex;
+                        if (event.key === "ArrowDown" || event.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+                        else if (event.key === "ArrowUp" || event.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
+                        else if (event.key === "Home") nextIndex = 0;
+                        else if (event.key === "End") nextIndex = tabs.length - 1;
+                        else return;
+                        event.preventDefault();
+                        tabs[nextIndex].focus();
+                        selectSection(tabs[nextIndex].dataset.section, false);
+                    });
                     D.docsModal.addEventListener("pointerdown", (event) => {
                         if (event.target === D.docsModal) close();
                     });
