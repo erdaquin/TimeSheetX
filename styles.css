@@ -72,7 +72,7 @@
             }
             .time-label {
                 position: absolute;
-                right: -45px;
+                right: -59px;
                 top: -7px;
                 font-size: 10px;
                 color: #666;
@@ -799,6 +799,7 @@ body{padding:12px}.page-shell{width:min(1180px,100%);align-items:stretch;gap:10p
 .timeline-grid {
     margin-top: 18px;
     margin-left: 0;
+    margin-right: 65px;
 }
 @media (max-width: 850px) {
     .top-bar .date-navigator { margin-right: 0; }
@@ -1026,7 +1027,7 @@ html,body{width:100%;min-height:100%}body{padding:14px;min-height:100vh;overflow
 }
 .current-time-label {
     position: absolute;
-    right: -59px;
+    right: -66px;
     top: 50%;
     min-width: 55px;
     padding: 2px 3px;
