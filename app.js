@@ -163,7 +163,7 @@
                             return clean;
                         }),
                         colorIndex,
-                        notes: NotesController.sanitizeHTML(notes),
+                        notes,
                         dailyTasks: structuredClone(dailyTasks),
                     }),
                     // Persist the current day and global alarms, then update the status text.
@@ -192,15 +192,14 @@
                             return false;
                         }
                     };
-                // NotesController is an IIFE module. It exposes only sanitization and formatting,
-                // keeping helper functions private and preventing unsupported HTML from being saved.
+                // Notes are edited as rich text but stored as Markdown. Existing HTML backups are
+                // sanitized and converted when loaded, so their supported formatting remains visible.
                 const NotesController = (() => {
                     const ALLOWED_TAGS = new Set([
-                        "BR", "DIV", "P", "B", "STRONG", "I", "EM", "U", "UL", "OL", "LI",
+                        "BR", "DIV", "P", "H1", "H2", "H3", "H4", "H5", "H6",
+                        "B", "STRONG", "I", "EM", "U", "S", "DEL", "CODE", "UL", "OL", "LI",
                     ]);
 
-                    // Rebuild note markup node-by-node using only ALLOWED_TAGS. Attributes, scripts,
-                    // event handlers, styles, and unsupported wrapper elements are discarded.
                     function sanitizeHTML(html) {
                         const template = document.createElement("template");
                         template.innerHTML = typeof html === "string" ? html : "";
@@ -233,98 +232,168 @@
                         return output.innerHTML;
                     }
 
-                    // Return the browser selection only when it belongs to this editor.
-                    function selectedRange(editor) {
-                        const selection = window.getSelection();
-                        if (!selection || !selection.rangeCount) return null;
-                        const range = selection.getRangeAt(0);
-                        if (!editor.contains(range.commonAncestorContainer)) return null;
-                        return { selection, range };
-                    }
+                    const escapeMarkdown = (text) => text.replace(/\u00a0/g, " ").replace(/([\\`*_~])/g, "\\$1");
 
-                    // Wrap selected text in strong/em/u. The fallback handles selections that cross
-                    // multiple DOM nodes and therefore cannot be handled by surroundContents().
-                    function applyInline(editor, tagName) {
-                        const selected = selectedRange(editor);
-                        if (!selected || selected.range.collapsed) return;
-                        const wrapper = document.createElement(tagName);
-                        try {
-                            selected.range.surroundContents(wrapper);
-                        } catch {
-                            wrapper.append(selected.range.extractContents());
-                            selected.range.insertNode(wrapper);
+                    function serializeInline(node) {
+                        if (node.nodeType === Node.TEXT_NODE) return escapeMarkdown(node.textContent || "");
+                        if (node.nodeType !== Node.ELEMENT_NODE) return "";
+                        const content = [...node.childNodes].map(serializeInline).join("");
+                        switch (node.tagName) {
+                            case "BR": return "  \n";
+                            case "B": case "STRONG": return `**${content}**`;
+                            case "I": case "EM": return `*${content}*`;
+                            case "U": return `<u>${content}</u>`;
+                            case "S": case "DEL": return `~~${content}~~`;
+                            case "CODE": return `\`${content}\``;
+                            default: return content;
                         }
-                        selected.selection.removeAllRanges();
-                        const range = document.createRange();
-                        range.selectNodeContents(wrapper);
-                        selected.selection.addRange(range);
                     }
 
-                    // Walk upward until reaching the top-level block directly inside the notes editor.
-                    function directEditorChild(editor, node) {
-                        let current = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
-                        while (current && current.parentElement !== editor) current = current.parentElement;
-                        return current && current.parentElement === editor ? current : null;
+                    function serializeBlock(node) {
+                        if (node.nodeType === Node.TEXT_NODE) return escapeMarkdown(node.textContent || "");
+                        if (node.nodeType !== Node.ELEMENT_NODE) return "";
+                        if (node.tagName === "UL" || node.tagName === "OL") {
+                            return [...node.children].filter((child) => child.tagName === "LI")
+                                .map((item, index) => `${node.tagName === "UL" ? "-" : `${index + 1}.`} ${serializeInline(item)}`)
+                                .join("\n");
+                        }
+                        const content = [...node.childNodes].map(serializeInline).join("").trimEnd();
+                        const heading = /^H([1-6])$/.exec(node.tagName);
+                        return heading ? `${"#".repeat(Number(heading[1]))} ${content}` : content;
                     }
 
-                    // Convert selected top-level blocks into a list, or convert an existing list back
-                    // into plain div lines. This is a custom replacement for deprecated execCommand.
-                    function toggleList(editor, listTag) {
-                        const selected = selectedRange(editor);
-                        if (!selected) return;
-                        const startElement = selected.range.startContainer.nodeType === Node.ELEMENT_NODE
-                            ? selected.range.startContainer
-                            : selected.range.startContainer.parentElement;
-                        const existingList = startElement?.closest("ul, ol");
-                        if (existingList && editor.contains(existingList)) {
-                            const fragment = document.createDocumentFragment();
-                            [...existingList.children].forEach((item) => {
-                                const line = document.createElement("div");
-                                line.append(...item.childNodes);
-                                fragment.append(line);
-                            });
-                            existingList.replaceWith(fragment);
+                    function toMarkdown(html) {
+                        const clean = document.createElement("div");
+                        clean.innerHTML = sanitizeHTML(html);
+                        return [...clean.childNodes].map(serializeBlock).filter(Boolean).join("\n\n");
+                    }
+
+                    function appendInline(parent, text) {
+                        const pattern = /\\([\\`*_~])|(\*\*|__)(.+?)\2|(\*|_)(.+?)\4|~~(.+?)~~|`([^`]+)`|<u>(.*?)<\/u>/g;
+                        let offset = 0;
+                        const appendText = (value) => { if (value) parent.append(document.createTextNode(value)); };
+                        for (const match of text.matchAll(pattern)) {
+                            appendText(text.slice(offset, match.index));
+                            if (match[1]) {
+                                appendText(match[1]);
+                            } else {
+                                const tag = match[2] ? "strong" : match[4] ? "em" : match[6] ? "s" : match[7] ? "code" : "u";
+                                const element = document.createElement(tag);
+                                if (tag === "code") element.textContent = match[7];
+                                else appendInline(element, match[2] ? match[3] : match[4] ? match[5] : match[6] ? match[6] : match[8]);
+                                parent.append(element);
+                            }
+                            offset = match.index + match[0].length;
+                        }
+                        appendText(text.slice(offset));
+                    }
+
+                    function renderMarkdown(markdown) {
+                        const lines = (markdown || "").replace(/\r\n?/g, "\n").split("\n");
+                        const output = document.createElement("div");
+                        const isBlockStart = (line) => /^(#{1,6})\s|^\s*[-+*]\s|^\s*\d+\.\s/.test(line);
+                        for (let index = 0; index < lines.length;) {
+                            const line = lines[index];
+                            if (!line.trim()) { index++; continue; }
+                            const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+                            if (heading) {
+                                const element = document.createElement(`h${heading[1].length}`);
+                                appendInline(element, heading[2]);
+                                output.append(element);
+                                index++;
+                                continue;
+                            }
+                            const listItem = /^\s*([-+*]|\d+\.)\s+(.*)$/.exec(line);
+                            if (listItem) {
+                                const ordered = /^\d/.test(listItem[1]);
+                                const list = document.createElement(ordered ? "ol" : "ul");
+                                while (index < lines.length) {
+                                    const current = /^\s*([-+*]|\d+\.)\s+(.*)$/.exec(lines[index]);
+                                    if (!current || /^\d/.test(current[1]) !== ordered) break;
+                                    const item = document.createElement("li");
+                                    appendInline(item, current[2]);
+                                    list.append(item);
+                                    index++;
+                                }
+                                output.append(list);
+                                continue;
+                            }
+                            const paragraph = document.createElement("div");
+                            const content = [];
+                            while (index < lines.length && lines[index].trim() && !isBlockStart(lines[index])) {
+                                content.push(lines[index++]);
+                            }
+                            appendInline(paragraph, content.join(" "));
+                            output.append(paragraph);
+                        }
+                        return output.innerHTML;
+                    }
+
+                    function fromStored(value) {
+                        if (/<\/?(?:div|p|h[1-6]|br|strong|b|em|i|u|ul|ol|li)\b/i.test(value)) {
+                            return toMarkdown(value);
+                        }
+                        return value;
+                    }
+
+                    function applyMarkdownShortcut(editor, event) {
+                        if (event.isComposing || event.data !== " ") return;
+                        const selection = window.getSelection();
+                        if (!selection || !selection.rangeCount) return;
+                        const range = selection.getRangeAt(0);
+                        if (!range.collapsed || !editor.contains(range.startContainer) || range.startContainer.nodeType !== Node.TEXT_NODE) return;
+                        const textNode = range.startContainer;
+                        const before = textNode.textContent.slice(0, range.startOffset).replace(/\u00a0/g, " ");
+                        const block = textNode.parentElement?.closest("div, p, h1, h2, h3, h4, h5, h6, li");
+                        if (!block || (block !== editor && !editor.contains(block)) || block.textContent.replace(/\u00a0/g, " ") !== before) return;
+                        const heading = /^(#{1,6}) $/.exec(before);
+                        const bullet = /^([-+*]) $/.exec(before);
+                        const numbered = /^(\d+)\. $/.exec(before);
+                        if (heading || bullet || numbered) {
+                            const replacement = heading
+                                ? document.createElement(`h${heading[1].length}`)
+                                : document.createElement(bullet ? "ul" : "ol");
+                            if (heading) replacement.append(document.createElement("br"));
+                            else {
+                                const item = document.createElement("li");
+                                item.append(document.createElement("br"));
+                                replacement.append(item);
+                            }
+                            if (block === editor) editor.replaceChildren(replacement);
+                            else block.replaceWith(replacement);
+                            const target = heading ? replacement : replacement.querySelector("li");
+                            const nextRange = document.createRange();
+                            nextRange.selectNodeContents(target);
+                            nextRange.collapse(false);
+                            selection.removeAllRanges();
+                            selection.addRange(nextRange);
                             return;
                         }
-
-                        const directChildren = [...editor.children];
-                        let blocks = directChildren.filter((child) => selected.range.intersectsNode(child));
-                        if (!blocks.length) {
-                            const child = directEditorChild(editor, selected.range.startContainer);
-                            if (child) blocks = [child];
-                        }
-
-                        const list = document.createElement(listTag);
-                        if (blocks.length) {
-                            blocks.forEach((block) => {
-                                const item = document.createElement("li");
-                                item.append(...block.childNodes);
-                                list.append(item);
-                            });
-                            blocks[0].before(list);
-                            blocks.forEach((block) => block.remove());
+                        const inline = /(\*\*|__)(.+?)\1 $|(\*|_)(.+?)\3 $|~~(.+?)~~ $|`(.+?)` $/.exec(before);
+                        if (!inline || range.startOffset !== textNode.length) return;
+                        const content = inline[2] || inline[4] || inline[5] || inline[6];
+                        const tag = inline[2] ? "strong" : inline[4] ? "em" : inline[5] ? "s" : "code";
+                        const start = range.startOffset - inline[0].length;
+                        const replacement = document.createElement(tag);
+                        replacement.textContent = content;
+                        const tokenRange = document.createRange();
+                        tokenRange.setStart(textNode, start);
+                        tokenRange.setEnd(textNode, range.startOffset - 1);
+                        tokenRange.deleteContents();
+                        tokenRange.insertNode(replacement);
+                        const caret = document.createRange();
+                        const trailingSpace = replacement.nextSibling;
+                        if (trailingSpace?.nodeType === Node.TEXT_NODE && trailingSpace.textContent.startsWith(" ")) {
+                            caret.setStart(trailingSpace, 1);
                         } else {
-                            const item = document.createElement("li");
-                            item.append(document.createElement("br"));
-                            list.append(item);
-                            selected.range.insertNode(list);
+                            caret.setStartAfter(replacement);
                         }
+                        caret.collapse(true);
+                        selection.removeAllRanges();
+                        selection.addRange(caret);
                     }
 
-                    // Dispatch a toolbar command, then emit input so normal autosave logic runs.
-                    function applyCommand(editor, command) {
-                        const commands = {
-                            bold: () => applyInline(editor, "strong"),
-                            italic: () => applyInline(editor, "em"),
-                            underline: () => applyInline(editor, "u"),
-                            insertOrderedList: () => toggleList(editor, "ol"),
-                            insertUnorderedList: () => toggleList(editor, "ul"),
-                        };
-                        commands[command]?.();
-                        editor.dispatchEvent(new Event("input", { bubbles: true }));
-                    }
-
-                    return { sanitizeHTML, applyCommand };
+                    return { sanitizeHTML, toMarkdown, renderMarkdown, fromStored, applyMarkdownShortcut };
                 })();
 
                 
@@ -332,7 +401,7 @@
                 function currentSnapshot(label="change"){return{label,selectedDate,dayStart,dayEnd,tasks:structuredClone(tasks),colorIndex,notes,dailyTasks:structuredClone(dailyTasks),history:structuredClone(history),pendingDays:structuredClone([...pendingDays]),alarms:structuredClone(alarms),categories:structuredClone(categories)}}
                 function updateHistoryMenus(){D.undo.disabled=!undoStack.length;D.redo.disabled=!redoStack.length;D.undo.querySelector(".file-menu-label").textContent=undoStack.length?`Undo ${undoStack.at(-1).label}`:"Undo";D.redo.querySelector(".file-menu-label").textContent=redoStack.length?`Redo ${redoStack.at(-1).label}`:"Redo"}
                 function captureState(label){if(historyStateBusy)return;undoStack.push(currentSnapshot(label));if(undoStack.length>50)undoStack.shift();redoStack=[];updateHistoryMenus()}
-                function applySnapshot(item){historyStateBusy=true;selectedDate=item.selectedDate;dayStart=item.dayStart;dayEnd=item.dayEnd;tasks=item.tasks;colorIndex=item.colorIndex;notes=item.notes;dailyTasks=item.dailyTasks||{active:[],completed:[]};history=item.history;pendingDays=new Map(item.pendingDays||[]);alarms=item.alarms;categories=item.categories;refreshCategoryIndex();storeCategories();renderCategoryPreferences();D.notesEditor.innerHTML=notes;renderDailyTasks();D.start.value=dayStart;D.end.value=dayEnd;D.workDate.value=selectedDate;grid();save(true);historyStateBusy=false}
+                function applySnapshot(item){historyStateBusy=true;selectedDate=item.selectedDate;dayStart=item.dayStart;dayEnd=item.dayEnd;tasks=item.tasks;colorIndex=item.colorIndex;notes=item.notes;dailyTasks=item.dailyTasks||{active:[],completed:[]};history=item.history;pendingDays=new Map(item.pendingDays||[]);alarms=item.alarms;categories=item.categories;refreshCategoryIndex();storeCategories();renderCategoryPreferences();D.notesEditor.innerHTML=NotesController.renderMarkdown(notes);renderDailyTasks();D.start.value=dayStart;D.end.value=dayEnd;D.workDate.value=selectedDate;grid();save(true);historyStateBusy=false}
                 function undo(){const item=undoStack.pop();if(!item)return;redoStack.push(currentSnapshot(item.label));applySnapshot(item);updateHistoryMenus();showHint(`Undid ${item.label}.`)}
                 function redo(){const item=redoStack.pop();if(!item)return;undoStack.push(currentSnapshot(item.label));applySnapshot(item);updateHistoryMenus();showHint(`Redid ${item.label}.`)}
 
@@ -386,11 +455,9 @@
                             : [];
                     colorIndex =
                         x && Number.isFinite(+x.colorIndex) ? +x.colorIndex : 0;
-                    notes = NotesController.sanitizeHTML(
-                        x && typeof x.notes === "string" ? x.notes : "",
-                    );
+                    notes = NotesController.fromStored(x && typeof x.notes === "string" ? x.notes : "");
                     dailyTasks = normalizeDailyTasks(x?.dailyTasks);
-                    D.notesEditor.innerHTML = notes;
+                    D.notesEditor.innerHTML = NotesController.renderMarkdown(notes);
                     renderDailyTasks();
                     D.start.value = dayStart;
                     D.end.value = dayEnd;
@@ -901,7 +968,7 @@
                     // Finish the current notes edit before the selected date changes.
                     clearTimeout(notesSaveTimer);
                     notesSaveTimer = null;
-                    notes = NotesController.sanitizeHTML(D.notesEditor.innerHTML);
+                    notes = NotesController.toMarkdown(D.notesEditor.innerHTML);
                     save();
                     const exit = direction > 0 ? "day-exit-left" : "day-exit-right";
                     const enter = direction > 0 ? "day-enter-left" : "day-enter-right";
@@ -943,17 +1010,11 @@
                                   function renderDailyTasks(){if(!D.dailyTaskList)return;D.dailyTaskList.replaceChildren();D.completedTaskList.replaceChildren();const empty=t=>{const n=document.createElement("div");n.className="daily-task-empty";n.textContent=t;return n},rowFor=(item,done)=>{const row=document.createElement("div");row.className="daily-task-row";const check=document.createElement("input");check.type="checkbox";check.className="daily-task-check";check.checked=done;check.setAttribute("aria-label",done?`Restore ${item.text}`:`Complete ${item.text}`);check.onchange=()=>{captureState(done?"restore daily task":"complete daily task");if(done){dailyTasks.completed=dailyTasks.completed.filter(x=>x.id!==item.id);dailyTasks.active.push({id:item.id,text:item.text})}else{dailyTasks.active=dailyTasks.active.filter(x=>x.id!==item.id);dailyTasks.completed.unshift({id:item.id,text:item.text,completedAt:new Date().toISOString()})}renderDailyTasks();save()};const display=document.createElement("div");display.className="daily-task-text-display";display.tabIndex=done?-1:0;const penalty=item.penaltyBusinessDays||0;display.title=`Put-off penalty: ${penalty} business day${penalty===1?"":"s"}`;display.setAttribute("aria-label",`${item.text}. Put-off penalty: ${penalty} business day${penalty===1?"":"s"}`);const inner=document.createElement("span");inner.className="daily-task-text-inner";inner.textContent=item.text;display.append(inner);requestAnimationFrame(()=>{const x=inner.scrollWidth-display.clientWidth;if(x>1){display.classList.add("overflowing");display.style.setProperty("--distance",`${-(x+12)}px`);display.style.setProperty("--duration",`${Math.max(3,x/28+2)}s`)}});if(!done)display.ondblclick=()=>{const input=document.createElement("input");input.type="text";input.className="daily-task-text";input.maxLength=180;input.value=item.text;let finished=false;const finish=cancel=>{if(finished)return;finished=true;const v=input.value.trim();if(!cancel&&v&&v!==item.text){captureState("edit daily task");item.text=v.slice(0,180);save()}renderDailyTasks()};input.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();finish(false)}else if(e.key==="Escape"){e.preventDefault();finish(true)}};input.onblur=()=>finish(false);display.replaceWith(input);input.focus();input.select()};const move=document.createElement("button");move.type="button";move.className="daily-task-action daily-task-move";move.textContent="→";move.title="Move task to another date";move.setAttribute("aria-label",`Move ${item.text} to another date`);move.onclick=()=>moveDailyTask(item,display);const del=document.createElement("button");del.type="button";del.className="daily-task-action daily-task-delete";del.textContent="x";del.setAttribute("aria-label",`Delete ${item.text}`);del.onclick=()=>{captureState("delete daily task");const list=done?dailyTasks.completed:dailyTasks.active,i=list.findIndex(x=>x.id===item.id);if(i>=0)list.splice(i,1);renderDailyTasks();save()};row.append(check,display,...(done?[]:[move]),del);return row};dailyTasks.active.length?dailyTasks.active.forEach(x=>D.dailyTaskList.append(rowFor(x,false))):D.dailyTaskList.append(empty("No active tasks for this day."));dailyTasks.completed.length?dailyTasks.completed.forEach(x=>D.completedTaskList.append(rowFor(x,true))):D.completedTaskList.append(empty("No completed tasks for this day."));D.dailyTaskCount.textContent=`(${dailyTasks.active.length})`;D.completedTaskCount.textContent=`(${dailyTasks.completed.length})`;D.completedClear.disabled=!dailyTasks.completed.length}
 function selectDailyTab(name,focus=false){const n=name==="notes";D.notesTab.setAttribute("aria-selected",String(n));D.tasksTab.setAttribute("aria-selected",String(!n));D.notesTab.tabIndex=n?0:-1;D.tasksTab.tabIndex=n?-1:0;D.notesView.hidden=!n;D.tasksView.hidden=n;if(focus)(n?D.notesTab:D.tasksTab).focus()}
                 D.notesTab.onclick=()=>selectDailyTab("notes");D.tasksTab.onclick=()=>selectDailyTab("tasks");[D.notesTab,D.tasksTab].forEach(tab=>tab.onkeydown=e=>{if(!["ArrowLeft","ArrowRight"].includes(e.key))return;e.preventDefault();selectDailyTab(tab===D.notesTab?"tasks":"notes",true)});D.dailyTaskForm.onsubmit=e=>{e.preventDefault();const text=D.dailyTaskInput.value.trim();if(!text)return;captureState("add daily task");dailyTasks.active.push({id:crypto.randomUUID(),text:text.slice(0,180)});D.dailyTaskInput.value="";renderDailyTasks();save();D.dailyTaskInput.focus()};D.completedDrawerHandle.onclick=()=>{const open=D.completedDrawer.classList.toggle("is-open");D.completedDrawerHandle.setAttribute("aria-expanded",String(open))};D.completedClear.onclick=()=>{if(!dailyTasks.completed.length||!confirm(`Clear ${dailyTasks.completed.length} completed task(s) for ${selectedDate}?`))return;captureState("clear completed tasks");dailyTasks.completed=[];renderDailyTasks();save()};selectDailyTab("notes");
-                document.querySelectorAll(".format-btn").forEach((button) => {
-                    button.addEventListener("mousedown", (event) => event.preventDefault());
-                    button.addEventListener("click", () => {
-                        D.notesEditor.focus();
-                        NotesController.applyCommand(D.notesEditor, button.dataset.command);
-                    });
-                });
                 // Debounce typing saves by 250ms; blur forces an immediate final save.
                 let notesSaveTimer = null;
-                D.notesEditor.addEventListener("input", () => {
-                    notes = NotesController.sanitizeHTML(D.notesEditor.innerHTML); dirty=true;
+                D.notesEditor.addEventListener("input", (event) => {
+                    NotesController.applyMarkdownShortcut(D.notesEditor, event);
+                    notes = NotesController.toMarkdown(D.notesEditor.innerHTML); dirty=true;
                     clearTimeout(notesSaveTimer);
                     const editedDate = selectedDate;
                     notesSaveTimer = setTimeout(() => {
@@ -962,7 +1023,7 @@ function selectDailyTab(name,focus=false){const n=name==="notes";D.notesTab.setA
                     }, 250);
                 });
                 D.notesEditor.addEventListener("blur", () => {
-                    notes = NotesController.sanitizeHTML(D.notesEditor.innerHTML);
+                    notes = NotesController.toMarkdown(D.notesEditor.innerHTML);
                     clearTimeout(notesSaveTimer);
                     notesSaveTimer = null;
                     save();
@@ -1713,7 +1774,7 @@ D.start.onchange = boundaries;
                     };
                     const dayKey=n=>new Date(n*86400000).toISOString().slice(0,10);
                     const workingHistory=()=>{
-                        notes=NotesController.sanitizeHTML(D.notesEditor.innerHTML);
+                        notes=NotesController.toMarkdown(D.notesEditor.innerHTML);
                         return {...history,...Object.fromEntries(pendingDays),[selectedDate]:snapshotDay()};
                     };
                     const presetRange=()=>{
@@ -1797,7 +1858,7 @@ D.start.onchange = boundaries;
                     }
                 };
                 
-                D.saveHistory.addEventListener("click",()=>{FileMenuController.close();notes=NotesController.sanitizeHTML(D.notesEditor.innerHTML);save(true)});
+                D.saveHistory.addEventListener("click",()=>{FileMenuController.close();notes=NotesController.toMarkdown(D.notesEditor.innerHTML);save(true)});
                 D.undo.addEventListener("click",()=>{undo();EditMenuController.close()});D.redo.addEventListener("click",()=>{redo();EditMenuController.close()});
                 window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});
 

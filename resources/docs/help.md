@@ -54,15 +54,20 @@ When today's date is visible and the current time falls inside the configured bo
 
 # Daily Notes
 
-Daily Notes stores formatted information separately for each date.
+Daily Notes stores formatted information separately for each date. Notes are saved as Markdown.
 
 ## Formatting
 
-Select text and use the toolbar for bold, italic, underline, numbered lists, or bullet lists. Lists sit directly beneath the preceding text without an oversized paragraph gap.
+Type Markdown directly in the editor; common formatting appears as you type:
+
+- `# ` through `###### ` at the start of a line creates a heading.
+- `- `, `* `, or `+ ` creates a bullet; `1. ` creates a numbered list.
+- Surround text with `**double asterisks**` for bold, `*single asterisks*` for italic, `~~tildes~~` for strikethrough, or `` `backticks` `` for inline code, then type a space.
+- Existing underlined notes remain underlined when loaded.
 
 ## Saving and security
 
-Notes save automatically after editing. Imported note markup is sanitized to retain supported formatting while discarding unsupported elements and attributes.
+Notes save automatically after editing. Older history files that saved notes as formatted HTML are converted to Markdown when loaded, preserving their supported formatting. Imported note markup is sanitized before conversion.
 
 # Files and History
 

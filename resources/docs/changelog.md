@@ -4,6 +4,7 @@
 
 - Moved browser Save History into File and clarified Import/Export History file commands.
 - Removed the New Entry button so drag-to-create remains the primary entry workflow.
+- Replaced the Daily Notes formatting toolbar with an instant Markdown editor and kept existing formatted notes readable.
 - Preserved the Aqua visual identity.
 
 # Version 1.11

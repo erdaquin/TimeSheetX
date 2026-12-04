@@ -2295,6 +2295,13 @@ body { padding: 8px; }
   :root[data-contrast="high"] .daily-tab[aria-selected="true"]{background:#fff!important;color:#111!important;border-bottom-color:#fff!important}
   :root[data-theme="dark"][data-contrast="high"] .daily-tab[aria-selected="true"]{background:#151a1f!important;color:#fff!important;border-bottom-color:#151a1f!important}
 
+  .notes-editor h1,.notes-editor h2,.notes-editor h3,.notes-editor h4,.notes-editor h5,.notes-editor h6{margin:10px 0 5px;line-height:1.25}
+  .notes-editor h1{font-size:1.65em}.notes-editor h2{font-size:1.4em}.notes-editor h3{font-size:1.2em}
+  .notes-editor ul,.notes-editor ol{margin:5px 0;padding-left:28px}
+  .notes-editor li{margin:2px 0}
+  .notes-editor code{padding:1px 4px;border:1px solid #d5dce1;border-radius:3px;background:#f1f3f5;font-family:Consolas,"Courier New",monospace}
+  :root[data-theme="dark"] .notes-editor code{border-color:#43545f;background:#202c34}
+
   .daily-task-row:has(.daily-task-check:checked) .daily-task-text-display{grid-column:2 / 4}
 
   .daily-task-move-date{grid-column:2 / 4;width:100%;height:28px;min-width:0;padding:2px 6px;font-size:12px;user-select:text}
