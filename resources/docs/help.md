@@ -34,7 +34,7 @@ Drag from an existing entry and move far enough to begin an overlapping entry. N
 
 # Dates and Hours
 
-Each date has independent entries, notes, checklist tasks, and bounds.
+Each date has independent entries, notes, checklist tasks, and bounds. Dates without saved bounds use the defaults set in File > Preferences.
 
 ## Change dates
 
@@ -42,7 +42,7 @@ Use the left and right arrows for adjacent days, or select a date directly in th
 
 ## Day bounds
 
-The Day Start and Day End controls determine the visible timeline. Extending the bounds adds visible time and keeps existing entries. Shortening the bounds keeps entries in the remaining area and warns before removing any time that falls outside the new bounds.
+The Day Start and Day End controls determine the visible timeline for the selected date. Extending the bounds adds visible time and keeps existing entries. Shortening the bounds keeps entries in the remaining area and warns before removing any time that falls outside the new bounds. Set the defaults for dates without saved bounds in File > Preferences > Default Day Boundaries.
 
 ## Totals
 
@@ -89,6 +89,10 @@ Open Preferences from the File menu.
 ## Categories
 
 Categories define the name and color used by counted entries. Preferences lets you add, remove, rename, and recolor categories; the task dropdown uses the current category list.
+
+## Default day boundaries
+
+The Default Day Boundaries selectors set the start and end times used for dates that do not already have saved bounds. Changing these defaults does not change bounds already saved for other dates.
 
 ## Dark mode
 

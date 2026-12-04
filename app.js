@@ -6,6 +6,8 @@
                         grid: $("grid"),
                         start: $("start"),
                         end: $("end"),
+                        defaultDayStart: $("default-day-start"),
+                        defaultDayEnd: $("default-day-end"),
                         status: $("status"),
                         reset: $("reset"),
                         imp: $("import"),
@@ -64,6 +66,9 @@
                 const KEY = "timesheetx_v6_history",
                     GLOBAL_ALARMS_KEY = "timesheetx_global_alarms_v1",
                     LEGACY_KEY = "timesheetx_v5",
+                    DEFAULT_DAY_BOUNDS_KEY = "timesheetx_default_day_bounds_v1",
+                    DEFAULT_DAY_START = 8,
+                    DEFAULT_DAY_END = 17,
                     // Minutes-to-pixels scale. MH is retained for compatibility but current geometry
                     // directly relies on the same 1 minute == 1 pixel convention.
                     MH = 1,
@@ -77,6 +82,24 @@
                         "linear-gradient(#91dda5 0%,#4eae69 42%,#24783c 49%,#379451 82%,#72c789 100%)",
                     ], COLOR_BORDERS=["#315f8d","#54268c","#98202c","#9b470b","#1f6b35"], COLOR_DOTS=["#287bd2","#7d4fc2","#d43e4b","#d56d1c","#379451"], COLOR_NAMES=["blue","violet","red","orange","green"], DEFAULT_CATEGORY_NAMES=["Blue","Violet","Red","Orange","Green"], CATEGORY_KEY="timesheetx_categories_v2", LEGACY_CATEGORY_KEY="timesheetx_categories_v1";
                 const DEFAULT_CATEGORIES=DEFAULT_CATEGORY_NAMES.map((name,i)=>({id:`default-${i}`,name,color:COLOR_DOTS[i],gradient:PALETTE[i],border:COLOR_BORDERS[i]}));
+                let defaultDayStart = DEFAULT_DAY_START,
+                    defaultDayEnd = DEFAULT_DAY_END;
+                try {
+                    const savedBounds = JSON.parse(localStorage.getItem(DEFAULT_DAY_BOUNDS_KEY));
+                    const isBoundary = (value, min, max) =>
+                        Number.isFinite(value) && value >= min && value <= max && Number.isInteger(value * 2);
+                    if (
+                        savedBounds &&
+                        isBoundary(savedBounds.start, 5, 10.5) &&
+                        isBoundary(savedBounds.end, 15, 21) &&
+                        savedBounds.start < savedBounds.end
+                    ) {
+                        defaultDayStart = savedBounds.start;
+                        defaultDayEnd = savedBounds.end;
+                    }
+                } catch (error) {
+                    console.error(error);
+                }
                 let categories=DEFAULT_CATEGORIES.map(x=>({...x}));
                 let categoryIndex = new Map(categories.map(category => [category.id, category]));
                 const refreshCategoryIndex = () => { categoryIndex = new Map(categories.map(category => [category.id, category])); };
@@ -94,8 +117,8 @@
                 // `tasks` contains the current day only; `history` contains snapshots for all dates.
                 let selectedDate = localDateKey(),
                     history = {},
-                    dayStart = 8,
-                    dayEnd = 17,
+                    dayStart = DEFAULT_DAY_START,
+                    dayEnd = DEFAULT_DAY_END,
                     tasks = [],
                     colorIndex = 0,
                     drawing = false,
@@ -117,12 +140,13 @@
                         min = h % 1 ? "30" : "00";
                     return `${hour % 12 || 12}:${min} ${hour >= 12 ? "PM" : "AM"}`;
                 };
-                // Populate day-boundary selectors in half-hour increments. The HTML already contains
-                // options in this saved copy, so Option.add() may duplicate them; render behavior remains unchanged.
-                for (let h = 5; h <= 10.5; h += 0.5)
-                    D.start.add(new Option(timeLabel(h), h, h === 8, h === 8));
-                for (let h = 15; h <= 21; h += 0.5)
-                    D.end.add(new Option(timeLabel(h), h, h === 17, h === 17));
+                // Populate day-boundary selectors in half-hour increments.
+                const addBoundaryOptions = (select, min, max, selected) => {
+                    for (let h = min; h <= max; h += 0.5)
+                        select.add(new Option(timeLabel(h), h, false, h === selected));
+                };
+                [D.start, D.defaultDayStart].forEach((select) => addBoundaryOptions(select, 5, 10.5, defaultDayStart));
+                [D.end, D.defaultDayEnd].forEach((select) => addBoundaryOptions(select, 15, 21, defaultDayEnd));
                 // Snap arbitrary minute/pixel distances to the nearest 30-minute boundary.
                 const snap = (m) => Math.round(m / 30) * 30,
                     fmt = (h) => `${h.toFixed(1)}hr`,
@@ -354,8 +378,8 @@
                     selectedDate = dateKey;
                     const x = pendingDays.get(selectedDate) || history[selectedDate];
                     dayStart =
-                        x && Number.isFinite(+x.dayStart) ? +x.dayStart : 8;
-                    dayEnd = x && Number.isFinite(+x.dayEnd) ? +x.dayEnd : 17;
+                        x && Number.isFinite(+x.dayStart) ? +x.dayStart : defaultDayStart;
+                    dayEnd = x && Number.isFinite(+x.dayEnd) ? +x.dayEnd : defaultDayEnd;
                     tasks =
                         x && Array.isArray(x.tasks)
                             ? x.tasks.map((t, index) => ({ ...t, stackOrder: Number.isFinite(+t.stackOrder) ? +t.stackOrder : index }))
@@ -389,8 +413,8 @@
                             );
                             if (old) {
                                 history[selectedDate] = {
-                                    dayStart: +old.dayStart || 8,
-                                    dayEnd: +old.dayEnd || 17,
+                                    dayStart: +old.dayStart || defaultDayStart,
+                                    dayEnd: +old.dayEnd || defaultDayEnd,
                                     tasks: Array.isArray(old.tasks)
                                         ? old.tasks
                                         : [],
@@ -1803,6 +1827,41 @@ D.start.onchange = boundaries;
                 const applyContrast=(enabled)=>{document.documentElement.dataset.contrast=enabled?"high":"normal";D.contrastToggle.checked=enabled;D.contrastToggle.setAttribute("aria-checked",String(enabled));};
                 applyContrast(localStorage.getItem(CONTRAST_KEY)==="true");
                 D.contrastToggle.onchange=()=>{localStorage.setItem(CONTRAST_KEY,String(D.contrastToggle.checked));applyContrast(D.contrastToggle.checked);};
+                const updateDefaultDayBounds = () => {
+                    const start = Number(D.defaultDayStart.value),
+                        end = Number(D.defaultDayEnd.value);
+                    if (start >= end) {
+                        D.defaultDayStart.value = defaultDayStart;
+                        D.defaultDayEnd.value = defaultDayEnd;
+                        showHint("Default day end must be after default day start.");
+                        return;
+                    }
+                    try {
+                        localStorage.setItem(DEFAULT_DAY_BOUNDS_KEY, JSON.stringify({ start, end }));
+                    } catch (error) {
+                        console.error(error);
+                        D.defaultDayStart.value = defaultDayStart;
+                        D.defaultDayEnd.value = defaultDayEnd;
+                        showHint("Default day boundaries could not be saved in browser storage.");
+                        return;
+                    }
+                    defaultDayStart = start;
+                    defaultDayEnd = end;
+                    const currentDay = pendingDays.get(selectedDate) || history[selectedDate];
+                    if (
+                        !currentDay ||
+                        !Number.isFinite(+currentDay.dayStart) ||
+                        !Number.isFinite(+currentDay.dayEnd)
+                    ) {
+                        dayStart = Number.isFinite(+currentDay?.dayStart) ? +currentDay.dayStart : start;
+                        dayEnd = Number.isFinite(+currentDay?.dayEnd) ? +currentDay.dayEnd : end;
+                        D.start.value = dayStart;
+                        D.end.value = dayEnd;
+                        grid();
+                    }
+                };
+                D.defaultDayStart.onchange = updateDefaultDayBounds;
+                D.defaultDayEnd.onchange = updateDefaultDayBounds;
                 autosaveEnabled=localStorage.getItem(AUTOSAVE_KEY)!=="false";D.autosaveToggle.checked=autosaveEnabled;D.autosaveToggle.setAttribute("aria-checked",String(autosaveEnabled));
                 D.autosaveToggle.onchange=()=>{autosaveEnabled=D.autosaveToggle.checked;D.autosaveToggle.setAttribute("aria-checked",String(autosaveEnabled));localStorage.setItem(AUTOSAVE_KEY,String(autosaveEnabled));if(autosaveEnabled)save(true);else D.status.textContent="Autosave off";};
                 // Startup sequence: restore state, build the timeline, then start live indicators.

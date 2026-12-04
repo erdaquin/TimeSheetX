@@ -72,7 +72,7 @@
 <div class="export-actions"><button class="btn action" id="export-cancel" type="button">Cancel</button><button class="btn action" id="export-download" type="button">Export JSON</button></div>
 </div></section></div>
 
-<!-- Preferences window; currently contains the dark-mode setting. -->
+<!-- Preferences window for application-wide defaults and appearance. -->
 <div class="preferences-layer" id="preferences-modal" aria-hidden="true">
     <section class="preferences-window" role="dialog" aria-modal="true" aria-labelledby="preferences-title">
         <header class="preferences-titlebar">
@@ -93,6 +93,18 @@
                     </span>
                 </label>
                 <label class="preference-row" for="contrast-toggle"><span class="preference-copy"><strong>High contrast</strong><small>Use a flatter interface with stronger borders and no glossy chrome.</small></span><span class="theme-toggle"><input id="contrast-toggle" type="checkbox" role="switch" aria-label="High contrast" aria-checked="false"><span class="theme-toggle-track" aria-hidden="true"><span class="theme-toggle-thumb"></span></span></span></label>
+            </section>
+            <section class="preferences-section preferences-section-spaced" aria-labelledby="day-boundaries-heading">
+                <h3 id="day-boundaries-heading">Default Day Boundaries</h3>
+                <div class="preference-boundary-row">
+                    <label for="default-day-start">Day Start</label>
+                    <select id="default-day-start" class="time-select" aria-label="Default day start"></select>
+                </div>
+                <div class="preference-boundary-row">
+                    <label for="default-day-end">Day End</label>
+                    <select id="default-day-end" class="time-select" aria-label="Default day end"></select>
+                </div>
+                <p class="preference-boundary-help">Used for dates that do not already have saved day boundaries.</p>
             </section>
             <section class="preferences-section preferences-section-spaced" aria-labelledby="categories-heading"><h3 id="categories-heading">Categories</h3><div class="preference-copy preference-copy--category-description"><small>Add, remove, rename, or recolor categories used by counted entries.</small></div><div class="category-list" id="category-list"></div></section><section class="preferences-section preferences-section-spaced" aria-labelledby="saving-heading"><h3 id="saving-heading">Saving</h3><label class="preference-row" for="autosave-toggle"><span class="preference-copy"><strong>Autosave</strong><small>Save edits to browser storage as they are made.</small></span><span class="theme-toggle"><input id="autosave-toggle" type="checkbox" role="switch" aria-label="Autosave" aria-checked="true" checked><span class="theme-toggle-track" aria-hidden="true"><span class="theme-toggle-thumb"></span></span></span></label></section>
         </div>
