@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TimeSheetX Timeline</title>
+    <link rel="stylesheet" href="./timeline.css">
+</head>
+<body>
+    <header class="timeline-header">
+        <div>
+            <h1><input id="timeline-title" class="timeline-title-input" type="text" maxlength="80" placeholder="Name this tree" aria-label="Timeline name"></h1>
+            <p id="timeline-status" role="status">Loading timeline...</p>
+        </div>
+        <div class="timeline-header-actions">
+            <span id="timeline-count"></span>
+            <button id="timeline-close" type="button">Close</button>
+        </div>
+    </header>
+    <main class="timeline-viewport" id="timeline-viewport" aria-label="Timeline graph">
+        <div class="timeline-graph" id="timeline-graph">
+            <svg class="timeline-connectors" id="timeline-connectors" aria-hidden="true"></svg>
+            <div class="timeline-nodes" id="timeline-nodes"></div>
+        </div>
+        <section class="timeline-list" id="timeline-list" aria-label="Open timelines" hidden></section>
+    </main>
+    <script src="./timeline.js"></script>
+</body>
+</html>

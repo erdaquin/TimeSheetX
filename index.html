@@ -125,6 +125,14 @@
 </div>
 
 <div class="release-hint" id="release-hint" role="status" aria-live="polite" hidden></div>
+<template id="timeline-menu-template">
+    <div class="file-menu timeline-menu" id="timeline-menu">
+        <button class="menu-bar-button" id="timeline-menu-button" type="button" aria-haspopup="menu" aria-expanded="false">Timeline</button>
+        <div class="file-menu-popover" id="timeline-menu-popover" role="menu" aria-labelledby="timeline-menu-button" aria-hidden="true">
+            <button class="file-menu-item" id="open-timelines" type="button" role="menuitem">View open timelines</button>
+        </div>
+    </div>
+</template>
 <script src="./app.js"></script>
     
 

@@ -61,6 +61,12 @@
                         docsSidebar: $("docs-sidebar"),
                         docsContent: $("docs-content"),
                     };
+                const timelineMenu = $("timeline-menu-template").content.firstElementChild.cloneNode(true);
+                D.fileMenu.after(timelineMenu);
+                D.timelineMenu = timelineMenu;
+                D.timelineMenuButton = timelineMenu.querySelector("#timeline-menu-button");
+                D.timelineMenuPopover = timelineMenu.querySelector("#timeline-menu-popover");
+                D.openTimelinesButton = timelineMenu.querySelector("#open-timelines");
                 // localStorage keys. KEY stores dated timesheet history; GLOBAL_ALARMS_KEY stores
                 // alarms independently of the selected date; LEGACY_KEY supports one-time migration.
                 const KEY = "timesheetx_v6_history",
@@ -519,6 +525,350 @@
                     });
                     tasks.sort((a,b)=>a.startMinutes-b.startMinutes||a.stackOrder-b.stackOrder);
                 }
+                let timelineLinkSourceId = null;
+                const timelineRecords = () => {
+                    const days = { ...history, ...Object.fromEntries(pendingDays), [selectedDate]: { dayStart, tasks } };
+                    return Object.entries(days).flatMap(([date, day]) =>
+                        Array.isArray(day?.tasks)
+                            ? day.tasks.filter((task) => task && typeof task === "object").map((task) => ({ date, dayStart: Number(day.dayStart) || DEFAULT_DAY_START, task }))
+                            : [],
+                    );
+                };
+                const TimelineController = (() => {
+                    const timelineWindows = new Map();
+                    const OPEN_TIMELINES_ID = "open-timelines";
+                    let openMenu = null, openMenuButton = null;
+                    const sortRecords = (a, b) => a.date.localeCompare(b.date) || a.task.startMinutes - b.task.startMinutes || (a.task.stackOrder || 0) - (b.task.stackOrder || 0);
+                    const cleanTask = (task) => {
+                        const clean = { ...task };
+                        delete clean.editing;
+                        delete clean.isNew;
+                        delete clean.original;
+                        return clean;
+                    };
+                    const getOpenTimelines = () => {
+                        const groups = new Map();
+                        timelineRecords().forEach((record) => {
+                            if (!record.task.timelineId) return;
+                            if (!groups.has(record.task.timelineId)) groups.set(record.task.timelineId, []);
+                            groups.get(record.task.timelineId).push(record);
+                        });
+                        return [...groups.entries()].map(([id, records]) => {
+                            const byId = new Map(records.filter(({ task }) => task.id).map(({ task }) => [task.id, task]));
+                            const parents = new Set();
+                            records.forEach(({ task }) => {
+                                (Array.isArray(task.timelineParents) ? task.timelineParents : [])
+                                    .filter((parentId) => byId.has(parentId))
+                                    .forEach((parentId) => parents.add(parentId));
+                            });
+                            const openBranches = records
+                                .filter(({ task }) => task.id && !parents.has(task.id) && !task.timelineCompleted)
+                                .map(({ date, task }) => ({ name: task.name || "Untitled Segment", date }));
+                            return {
+                                id,
+                                name: records.find(({ task }) => task.timelineName)?.task.timelineName || "",
+                                entryCount: records.length,
+                                openBranches,
+                            };
+                        }).filter((timeline) => timeline.openBranches.length);
+                    };
+                    const sendOpenTimelinesData = (targetWindow) => {
+                        const popup = targetWindow || timelineWindows.get(OPEN_TIMELINES_ID);
+                        if (!popup || popup.closed) return;
+                        popup.postMessage({
+                            type: "timesheetx:open-timelines-data",
+                            timelineId: OPEN_TIMELINES_ID,
+                            timelines: getOpenTimelines(),
+                        }, "*");
+                    };
+                    const closeMenu = (restoreFocus = false) => {
+                        openMenu?.remove();
+                        openMenu = null;
+                        if (openMenuButton) {
+                            openMenuButton.setAttribute("aria-expanded", "false");
+                            if (restoreFocus) openMenuButton.focus();
+                        }
+                        openMenuButton = null;
+                    };
+                    const unlink = (task) => {
+                        if (!task.timelineId) return;
+                        const oldTimelineId = task.timelineId;
+                        captureState("unlink timeline entry");
+                        timelineRecords().forEach(({ task: entry }) => {
+                            if (entry.id === task.id) {
+                                delete entry.timelineId;
+                                delete entry.timelineParents;
+                            } else if (Array.isArray(entry.timelineParents)) {
+                                entry.timelineParents = entry.timelineParents.filter((id) => id !== task.id);
+                            }
+                        });
+                        if (timelineLinkSourceId === task.id) timelineLinkSourceId = null;
+                        render();
+                        save();
+                        sendTimelineData(oldTimelineId);
+                        showHint(`Unlinked "${task.name || "Untitled Segment"}" from its timeline.`);
+                    };
+                    const terminateBranch = (task) => {
+                        captureState(task.timelineCompleted ? "reopen timeline branch" : "terminate timeline branch");
+                        task.timelineCompleted = !task.timelineCompleted;
+                        if (task.timelineCompleted && timelineLinkSourceId === task.id) timelineLinkSourceId = null;
+                        render();
+                        save();
+                        if (task.timelineId) sendTimelineData(task.timelineId);
+                        showHint(task.timelineCompleted ? `Branch "${task.name || "Untitled Segment"}" marked completed.` : "Timeline branch reopened.");
+                    };
+                    const toggleMenu = (button, task) => {
+                        if (openMenuButton === button) {
+                            closeMenu();
+                            return;
+                        }
+                        closeMenu();
+                        const menu = document.createElement("div");
+                        menu.className = "timeline-entry-menu";
+                        menu.setAttribute("role", "menu");
+                        const items = [];
+                        if (timelineLinkSourceId) {
+                            const source = timelineRecords().find(({ task: entry }) => entry.id === timelineLinkSourceId)?.task;
+                            const wouldExtendCompletedBranch = !source?.timelineId && Boolean(task.timelineId);
+                            items.push({
+                                label: timelineLinkSourceId === task.id ? "Cancel linking" : "Link to selected entry",
+                                action: () => select(task),
+                                disabled: Boolean(task.timelineCompleted && timelineLinkSourceId !== task.id && wouldExtendCompletedBranch),
+                                title: task.timelineCompleted && wouldExtendCompletedBranch ? "Reopen this branch before extending it" : "",
+                            });
+                            if (task.timelineId) items.push({ label: "Unlink", action: () => unlink(task) });
+                        } else if (task.timelineId) {
+                            items.push({ label: "Unlink", action: () => unlink(task) });
+                        } else {
+                            items.push({
+                                label: "Link",
+                                action: () => beginLink(task),
+                                disabled: Boolean(task.timelineCompleted),
+                                title: task.timelineCompleted ? "Reopen this branch before linking it" : "",
+                            });
+                        }
+                        items.push({ label: "View timeline", action: () => open(task) });
+                        items.push({
+                            label: task.timelineCompleted ? "Reopen branch" : "Terminate branch",
+                            action: () => terminateBranch(task),
+                        });
+                        items.forEach((item) => {
+                            const option = document.createElement("button");
+                            option.type = "button";
+                            option.className = "timeline-entry-menu-item";
+                            option.textContent = item.label;
+                            option.disabled = Boolean(item.disabled);
+                            if (item.title) option.title = item.title;
+                            option.setAttribute("role", "menuitem");
+                            option.addEventListener("click", () => {
+                                closeMenu();
+                                item.action();
+                            });
+                            menu.append(option);
+                        });
+                        menu.addEventListener("keydown", (event) => {
+                            const options = [...menu.querySelectorAll("button:not(:disabled)")];
+                            const index = options.indexOf(document.activeElement);
+                            if (event.key === "Escape") {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                closeMenu(true);
+                            } else if (event.key === "ArrowDown" && options.length) {
+                                event.preventDefault();
+                                options[(index + 1 + options.length) % options.length].focus();
+                            } else if (event.key === "ArrowUp" && options.length) {
+                                event.preventDefault();
+                                options[(index - 1 + options.length) % options.length].focus();
+                            }
+                        });
+                        document.body.append(menu);
+                        const buttonRect = button.getBoundingClientRect(), menuRect = menu.getBoundingClientRect();
+                        const left = Math.max(8, Math.min(buttonRect.left, innerWidth - menuRect.width - 8));
+                        const top = buttonRect.bottom + menuRect.height + 8 > innerHeight
+                            ? Math.max(8, buttonRect.top - menuRect.height - 5)
+                            : buttonRect.bottom + 5;
+                        menu.style.left = `${left}px`;
+                        menu.style.top = `${top}px`;
+                        button.setAttribute("aria-expanded", "true");
+                        openMenu = menu;
+                        openMenuButton = button;
+                        requestAnimationFrame(() => menu.querySelector("button:not(:disabled)")?.focus());
+                    };
+                    document.addEventListener("pointerdown", (event) => {
+                        if (openMenu && !openMenu.contains(event.target) && event.target !== openMenuButton) closeMenu();
+                    });
+                    const beginLink = (task) => {
+                        if (task.timelineCompleted) {
+                            showHint("Reopen this completed branch before linking it.");
+                            return;
+                        }
+                        if (!task.id) {
+                            captureState("start timeline link");
+                            task.id = crypto.randomUUID();
+                            save();
+                        }
+                        timelineLinkSourceId = task.id;
+                        render();
+                        showHint(`Select another entry's timeline button to branch from "${task.name || "Untitled Segment"}".`);
+                    };
+                    const hasAncestor = (task, ancestorId, byId, seen = new Set()) => {
+                        for (const parentId of Array.isArray(task.timelineParents) ? task.timelineParents : []) {
+                            if (parentId === ancestorId) return true;
+                            if (seen.has(parentId)) continue;
+                            seen.add(parentId);
+                            const parent = byId.get(parentId);
+                            if (parent && hasAncestor(parent, ancestorId, byId, seen)) return true;
+                        }
+                        return false;
+                    };
+                    const sendTimelineData = (timelineId, targetWindow) => {
+                        const entries = timelineRecords()
+                            .filter((record) => record.task.timelineId === timelineId)
+                            .sort(sortRecords)
+                            .map(({ date, dayStart: start, task }) => {
+                                return { date, dayStart: start, task: cleanTask(task) };
+                            });
+                        const message = { type: "timesheetx:timeline-data", timelineId, entries };
+                        if (targetWindow) {
+                            targetWindow.postMessage(message, "*");
+                            sendOpenTimelinesData();
+                            return;
+                        }
+                        const popup = timelineWindows.get(timelineId);
+                        if (popup && !popup.closed) popup.postMessage(message, "*");
+                        sendOpenTimelinesData();
+                    };
+                    const renameTimeline = (timelineId, name) => {
+                        const records = timelineRecords().filter(({ task }) => task.timelineId === timelineId);
+                        if (!records.length) return;
+                        const normalizedName = typeof name === "string" ? name.trim().slice(0, 80) : "";
+                        if (records.every(({ task }) => (task.timelineName || "") === normalizedName)) return;
+                        captureState("rename timeline");
+                        records.forEach(({ task }) => {
+                            if (normalizedName) task.timelineName = normalizedName;
+                            else delete task.timelineName;
+                        });
+                        render();
+                        save();
+                        sendTimelineData(timelineId);
+                    };
+                    const linkEntries = (sourceId, targetRef) => {
+                        const records = timelineRecords();
+                        const byId = new Map(records.filter((record) => record.task.id).map((record) => [record.task.id, record.task]));
+                        const source = byId.get(sourceId);
+                        const target = typeof targetRef === "string" ? byId.get(targetRef) : targetRef;
+                        if (!source || !target) return { ok: false, message: "The selected timeline entry is no longer available." };
+                        const targetId = target.id || crypto.randomUUID();
+                        if (sourceId === targetId) return { ok: false, message: "An entry cannot link to itself." };
+                        const [parent, child] = !source.timelineId && target.timelineId ? [target, source] : [source, target];
+                        if (parent.timelineCompleted) return { ok: false, message: "Reopen the completed branch before adding entries to it." };
+                        if (hasAncestor(parent, child.id || targetId, byId)) return { ok: false, message: "That link would create a timeline cycle." };
+                        captureState("link timeline entries");
+                        target.id = targetId;
+                        const timelineName = (source.timelineId && records.find(({ task }) => task.timelineId === source.timelineId && task.timelineName)?.task.timelineName) ||
+                            (target.timelineId && records.find(({ task }) => task.timelineId === target.timelineId && task.timelineName)?.task.timelineName);
+                        const previousIds = new Set([source.timelineId, target.timelineId].filter(Boolean));
+                        const timelineId = source.timelineId || target.timelineId || crypto.randomUUID();
+                        records.forEach(({ task: entry }) => {
+                            if (previousIds.has(entry.timelineId)) {
+                                entry.timelineId = timelineId;
+                                if (timelineName) entry.timelineName = timelineName;
+                            }
+                        });
+                        source.timelineId = timelineId;
+                        target.timelineId = timelineId;
+                        if (timelineName) {
+                            source.timelineName = timelineName;
+                            target.timelineName = timelineName;
+                        }
+                        child.timelineParents = [...new Set([...(Array.isArray(child.timelineParents) ? child.timelineParents : []), parent.id])];
+                        timelineLinkSourceId = null;
+                        render();
+                        save();
+                        const message = `Linked "${parent.name || "Untitled Segment"}" to "${child.name || "Untitled Segment"}".`;
+                        showHint(message);
+                        sendTimelineData(timelineId);
+                        return { ok: true, message, timelineId };
+                    };
+                    const select = (task) => {
+                        if (!timelineLinkSourceId) return beginLink(task);
+                        if (task.id === timelineLinkSourceId) {
+                            timelineLinkSourceId = null;
+                            render();
+                            showHint("Timeline linking canceled.");
+                            return;
+                        }
+                        const result = linkEntries(timelineLinkSourceId, task);
+                        if (!result.ok) {
+                            timelineLinkSourceId = null;
+                            render();
+                            showHint(result.message);
+                        }
+                    };
+                    const open = (task) => {
+                        closeMenu();
+                        if (!task.id || !task.timelineId) {
+                            captureState("open timeline");
+                            task.id = task.id || crypto.randomUUID();
+                            task.timelineId = task.timelineId || crypto.randomUUID();
+                            save();
+                        }
+                        timelineLinkSourceId = null;
+                        render();
+                        const timelineId = task.timelineId;
+                        const url = new URL("./timeline.html", window.location.href);
+                        url.hash = timelineId;
+                        const popup = window.open(url.href, `timesheetx-timeline-${timelineId}`, "popup=yes,width=1280,height=800,resizable=yes,scrollbars=yes,toolbar=no,menubar=no,location=no,status=no");
+                        if (!popup) {
+                            showHint("The timeline window was blocked. Allow pop-up windows for TimeSheetX and try again.", 7000);
+                            return;
+                        }
+                        timelineWindows.set(timelineId, popup);
+                        popup.focus();
+                    };
+                    const openAll = () => {
+                        const existing = timelineWindows.get(OPEN_TIMELINES_ID);
+                        if (existing && !existing.closed) {
+                            sendOpenTimelinesData(existing);
+                            existing.focus();
+                            return;
+                        }
+                        const url = new URL("./timeline.html", window.location.href);
+                        url.hash = OPEN_TIMELINES_ID;
+                        const popup = window.open(url.href, "timesheetx-open-timelines", "popup=yes,width=1080,height=760,resizable=yes,scrollbars=yes,toolbar=no,menubar=no,location=no,status=no");
+                        if (!popup) {
+                            showHint("The open timelines window was blocked. Allow pop-up windows for TimeSheetX and try again.", 7000);
+                            return;
+                        }
+                        timelineWindows.set(OPEN_TIMELINES_ID, popup);
+                        popup.focus();
+                    };
+                    document.addEventListener("keydown", (event) => {
+                        if (event.key === "Escape" && timelineLinkSourceId) {
+                            event.preventDefault();
+                            timelineLinkSourceId = null;
+                            render();
+                            showHint("Timeline linking canceled.");
+                        }
+                    });
+                    window.addEventListener("message", (event) => {
+                        const data = event.data;
+                        if (!data || !data.timelineId || timelineWindows.get(data.timelineId) !== event.source) return;
+                        if (data.type === "timesheetx:timeline-ready") {
+                            if (data.timelineId === OPEN_TIMELINES_ID) sendOpenTimelinesData(event.source);
+                            else sendTimelineData(data.timelineId, event.source);
+                        } else if (data.type === "timesheetx:rename-timeline") {
+                            renameTimeline(data.targetTimelineId || data.timelineId, data.name);
+                        } else if (data.type === "timesheetx:open-timeline" && data.timelineId === OPEN_TIMELINES_ID) {
+                            const record = timelineRecords().find(({ task }) => task.timelineId === data.targetTimelineId);
+                            if (record) open(record.task);
+                        } else if (data.type === "timesheetx:link-entries") {
+                            const result = linkEntries(data.sourceId, data.targetId);
+                            event.source.postMessage({ type: "timesheetx:link-result", timelineId: data.timelineId, ...result }, "*");
+                        }
+                    });
+                    return { open, openAll, select, toggleMenu, closeMenu, isLinkSource: (task) => task.id === timelineLinkSourceId };
+                })();
                 // Normalize every task color index and derive its gradient from PALETTE.
                 function colorize() {
                     // For each task: coerce colorIndex, wrap it into the palette range (including
@@ -599,6 +949,7 @@
                 // Central renderer: normalize state, calculate totals/overlaps, then rebuild every
                 // task block and attach its edit/delete/color/resize interactions.
                 function render() {
+                    TimelineController.closeMenu();
                     D.grid.querySelectorAll(".task-block").forEach((x) => x.remove());
                     normalize();
                     colorize();
@@ -718,6 +1069,19 @@
                             render();
                             save();
                         };
+                        const timelineBtn = document.createElement("button");
+                        timelineBtn.type = "button";
+                        timelineBtn.className = `icon-btn timeline-link-btn${t.timelineId ? " is-linked" : ""}${t.timelineCompleted ? " is-completed" : ""}${TimelineController.isLinkSource(t) ? " is-link-source" : ""}`;
+                        timelineBtn.title = "Timeline actions";
+                        timelineBtn.setAttribute("aria-label", timelineBtn.title);
+                        timelineBtn.setAttribute("aria-pressed", String(TimelineController.isLinkSource(t)));
+                        timelineBtn.setAttribute("aria-haspopup", "menu");
+                        timelineBtn.setAttribute("aria-expanded", "false");
+                        timelineBtn.innerHTML = '<svg viewBox="0 0 448 512" aria-hidden="true"><!-- Font Awesome Free 6.7.2 by Fonticons, Inc. (CC BY 4.0): https://fontawesome.com/license/free --><path d="M80 104a24 24 0 1 0 0-48 24 24 0 1 0 0 48zm80-24c0 32.8-19.7 61-48 73.3l0 87.8c18.8-10.9 40.7-17.1 64-17.1l96 0c35.3 0 64-28.7 64-64l0-6.7C307.7 141 288 112.8 288 80c0-44.2 35.8-80 80-80s80 35.8 80 80c0 32.8-19.7 61-48 73.3l0 6.7c0 70.7-57.3 128-128 128l-96 0c-35.3 0-64 28.7-64 64l0 6.7c28.3 12.3 48 40.5 48 73.3c0 44.2-35.8 80-80 80s-80-35.8-80-80c0-32.8 19.7-61 48-73.3l0-6.7 0-198.7C19.7 141 0 112.8 0 80C0 35.8 35.8 0 80 0s80 35.8 80 80zm232 0a24 24 0 1 0 -48 0 24 24 0 1 0 48 0zM80 456a24 24 0 1 0 0-48 24 24 0 1 0 0 48z"></path></svg>';
+                        timelineBtn.addEventListener("click", (event) => {
+                            event.stopPropagation();
+                            TimelineController.toggleMenu(timelineBtn, t);
+                        });
                         // Category dropdown replaces the former color-cycle control. Each category maps to one palette color.
                         const colorBtn=document.createElement("select"); colorBtn.className="task-category-select"; colorBtn.title="Entry category"; colorBtn.setAttribute("aria-label","Entry category");
                         categories.forEach((category)=>{const option=new Option(`█ ${category.name}`,category.id);option.style.color=category.color;colorBtn.add(option);});
@@ -773,6 +1137,7 @@
                         block.append(
                             title,
                             dur,
+                            timelineBtn,
                             del,
                             etcBtn,
                             ...(t.isETC ? [] : [colorBtn]),
@@ -1273,7 +1638,11 @@ D.start.onchange = boundaries;
                         D.fileMenuPopover.classList.toggle("is-open", open);
                         D.fileMenuPopover.setAttribute("aria-hidden", String(!open));
                         D.fileMenuButton.setAttribute("aria-expanded", String(open));
-                        if (open) requestAnimationFrame(() => D.newHistory.focus());
+                        if (open) {
+                            TimelineMenuController.close();
+                            HelpMenuController.close();
+                            requestAnimationFrame(() => D.newHistory.focus());
+                        }
                     };
                     const toggle = () => setOpen(!D.fileMenuPopover.classList.contains("is-open"));
                     D.fileMenuButton.addEventListener("click", toggle);
@@ -1298,7 +1667,43 @@ D.start.onchange = boundaries;
                     return { close: () => setOpen(false) };
                 })();
 
-                const EditMenuController=(()=>{const setOpen=open=>{D.editMenuPopover.classList.toggle("is-open",open);D.editMenuPopover.setAttribute("aria-hidden",String(!open));D.editMenuButton.setAttribute("aria-expanded",String(open));if(open){FileMenuController.close();requestAnimationFrame(()=>{const target=D.undo.disabled?D.redo:D.undo;if(!target.disabled)target.focus()})}};D.editMenuButton.addEventListener("click",()=>setOpen(!D.editMenuPopover.classList.contains("is-open")));document.addEventListener("pointerdown",e=>{if(D.editMenuPopover.classList.contains("is-open")&&!D.editMenu.contains(e.target))setOpen(false)});D.editMenu.addEventListener("keydown",e=>{const items=[D.undo,D.redo].filter(x=>!x.disabled),i=items.indexOf(document.activeElement);if(e.key==="Escape"){setOpen(false);D.editMenuButton.focus()}else if(e.key==="ArrowDown"&&items.length){e.preventDefault();items[(i+1+items.length)%items.length].focus()}else if(e.key==="ArrowUp"&&items.length){e.preventDefault();items[(i-1+items.length)%items.length].focus()}});return{close:()=>setOpen(false)}})();
+                const EditMenuController=(()=>{const setOpen=open=>{D.editMenuPopover.classList.toggle("is-open",open);D.editMenuPopover.setAttribute("aria-hidden",String(!open));D.editMenuButton.setAttribute("aria-expanded",String(open));if(open){FileMenuController.close();TimelineMenuController.close();requestAnimationFrame(()=>{const target=D.undo.disabled?D.redo:D.undo;if(!target.disabled)target.focus()})}};D.editMenuButton.addEventListener("click",()=>setOpen(!D.editMenuPopover.classList.contains("is-open")));document.addEventListener("pointerdown",e=>{if(D.editMenuPopover.classList.contains("is-open")&&!D.editMenu.contains(e.target))setOpen(false)});D.editMenu.addEventListener("keydown",e=>{const items=[D.undo,D.redo].filter(x=>!x.disabled),i=items.indexOf(document.activeElement);if(e.key==="Escape"){setOpen(false);D.editMenuButton.focus()}else if(e.key==="ArrowDown"&&items.length){e.preventDefault();items[(i+1+items.length)%items.length].focus()}else if(e.key==="ArrowUp"&&items.length){e.preventDefault();items[(i-1+items.length)%items.length].focus()}});return{close:()=>setOpen(false)}})();
+
+                const TimelineMenuController = (() => {
+                    const setOpen = (open) => {
+                        D.timelineMenuPopover.classList.toggle("is-open", open);
+                        D.timelineMenuPopover.setAttribute("aria-hidden", String(!open));
+                        D.timelineMenuButton.setAttribute("aria-expanded", String(open));
+                        if (open) {
+                            FileMenuController.close();
+                            EditMenuController.close();
+                            HelpMenuController.close();
+                            requestAnimationFrame(() => D.openTimelinesButton.focus());
+                        }
+                    };
+                    D.timelineMenuButton.addEventListener("click", () =>
+                        setOpen(!D.timelineMenuPopover.classList.contains("is-open")),
+                    );
+                    D.openTimelinesButton.addEventListener("click", () => {
+                        setOpen(false);
+                        TimelineController.openAll();
+                    });
+                    document.addEventListener("pointerdown", (event) => {
+                        if (D.timelineMenuPopover.classList.contains("is-open") && !D.timelineMenu.contains(event.target)) {
+                            setOpen(false);
+                        }
+                    });
+                    D.timelineMenu.addEventListener("keydown", (event) => {
+                        if (event.key === "Escape") {
+                            setOpen(false);
+                            D.timelineMenuButton.focus();
+                        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                            event.preventDefault();
+                            D.openTimelinesButton.focus();
+                        }
+                    });
+                    return { close: () => setOpen(false) };
+                })();
 
                 // Help menu behavior mirrors File and closes File when Help is opened.
                 const HelpMenuController = (() => {
@@ -1308,6 +1713,7 @@ D.start.onchange = boundaries;
                         D.helpMenuButton.setAttribute("aria-expanded", String(open));
                         if (open) {
                             FileMenuController.close();
+                            TimelineMenuController.close();
                             requestAnimationFrame(() => D.helpButton.focus());
                         }
                     };
