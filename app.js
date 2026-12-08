@@ -637,8 +637,6 @@
                                 title: task.timelineCompleted && wouldExtendCompletedBranch ? "Reopen this branch before extending it" : "",
                             });
                             if (task.timelineId) items.push({ label: "Unlink", action: () => unlink(task) });
-                        } else if (task.timelineId) {
-                            items.push({ label: "Unlink", action: () => unlink(task) });
                         } else {
                             items.push({
                                 label: "Link",
@@ -646,6 +644,7 @@
                                 disabled: Boolean(task.timelineCompleted),
                                 title: task.timelineCompleted ? "Reopen this branch before linking it" : "",
                             });
+                            if (task.timelineId) items.push({ label: "Unlink", action: () => unlink(task) });
                         }
                         items.push({ label: "View timeline", action: () => open(task) });
                         items.push({

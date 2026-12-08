@@ -34,7 +34,7 @@ Drag from an existing entry and move far enough to begin an overlapping entry. N
 
 # Entry timelines
 
-Open an entry's timeline menu to link or unlink it, view its timeline, or terminate its branch. Choose **Link**, then open another entry's menu and choose **Link to selected entry** to connect them. The selected entry becomes the branch source; when linking a standalone entry to an existing timeline, it is added as a child of the existing timeline entry. Press Escape or choose **Cancel linking** to cancel. Choose **Unlink** to detach an entry from its timeline, **View timeline** to open the graph, or **Terminate branch** to mark it completed. Completed branches cannot be extended until reopened.
+Open an entry's timeline menu to link or unlink it, view its timeline, or terminate its branch. Choose **Link**, then open another entry's menu and choose **Link to selected entry** to connect them. The selected entry becomes the branch source; you can choose **Link** on an already-linked entry to add another branch, and linking a standalone entry to an existing timeline adds it as a child of the selected timeline entry. **Unlink** remains available on linked entries while no link is in progress. Press Escape or choose **Cancel linking** to cancel. Choose **View timeline** to open the graph, or **Terminate branch** to mark it completed. Completed branches cannot be extended until reopened.
 
 The timeline graph opens in its own pop-up window. It lays entries out horizontally and connects branches. Choose **Branch from here** on a source entry, then **Connect from selected entry** on a destination. If the browser blocks the pop-up, allow pop-ups for TimeSheetX and try again.
 
